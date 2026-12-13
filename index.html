@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="透過率・反射率スペクトルから薄膜の膜厚と光学定数 n(λ), k(λ) を推定します。" />
+  <title>MAKU</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <link rel="stylesheet" href="styles.css" />
+  <style>.legend i.ratio{color:var(--lime)}.legend i.ratio-line{color:#d4ef78;background:repeating-linear-gradient(90deg,currentColor 0 4px,transparent 4px 6px)}</style>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="#" aria-label="MAKU ホーム">
+      <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+      <span>MAKU</span>
+    </a>
+    <div class="top-meta">
+      <span class="status"><span class="status-dot"></span>ローカル解析</span>
+      <button class="icon-btn" id="helpBtn" aria-label="解析モデルの説明">?</button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <aside class="setup-panel">
+      <div class="panel-intro">
+        <span class="eyebrow">SPECTRAL INVERSION</span>
+        <h1>薄膜の光学定数を<br />スペクトルから推定</h1>
+        <p>正面入射の透過率 T と反射率 R を、単層膜モデルへ同時フィットします。</p>
+      </div>
+
+      <section class="step active" id="dataStep">
+        <div class="step-title"><span>01</span><h2>測定データ</h2><em id="dataBadge">サンプル</em></div>
+        <label class="dropzone" id="dropzone" for="fileInput">
+          <input id="fileInput" type="file" accept=".csv,.txt,.tsv" />
+          <span class="upload-icon">↥</span>
+          <strong>CSV・TSV・TXTを選択、またはドロップ</strong>
+          <small>波長 [nm]・T・R（カンマ／タブ区切り）</small>
+        </label>
+        <div class="measurement-controls">
+          <div role="group" aria-label="入力データの単位">
+            <span>入力単位</span>
+            <button type="button" class="secondary-btn" id="unitPercent" aria-pressed="false" disabled>%</button>
+            <button type="button" class="secondary-btn" id="unitFraction" aria-pressed="true" disabled>0–1</button>
+          </div>
+          <button type="button" class="secondary-btn" id="swapTR" aria-pressed="false">TとRを交換</button>
+        </div>
+        <button class="text-btn" id="sampleBtn">サンプルデータに戻す</button>
+      </section>
+
+      <section class="step">
+        <div class="step-title"><span>02</span><h2>基板と探索範囲</h2></div>
+        <label class="material-field">基板材料
+          <input id="materialInput" list="materialList" value="SIO2" autocomplete="off" spellcheck="false" />
+          <datalist id="materialList"></datalist>
+        </label>
+        <div class="material-meta" id="materialMeta">データベースを読み込んでいます…</div>
+        <div class="field-grid">
+          <label>中央波長の n<input id="nsInput" type="number" value="1.52" min="1" max="20" step="0.0001" readonly /></label>
+          <label>中央波長の k<input id="ksInput" type="number" value="0" min="0" max="20" step="0.0001" readonly /></label>
+          <label class="wide">基板厚さ [µm]<input id="substrateThickness" type="number" value="1000" min="0" max="10000" step="10" /></label>
+        </div>
+        <div class="fringe-settings">
+          <label>使用するフリンジ<select id="fringeChannel"><option value="R" selected>反射率 R（推奨）</option><option value="T">透過率 T</option></select></label>
+          <label>極値の平均<select id="meanMethod"><option value="geometric" selected>相乗平均</option><option value="arithmetic">相加平均</option></select></label>
+          <label>フリンジの振動幅 [±%]<input id="peakAmplitude" type="number" value="5" min="0.01" max="50" step="any" /><small>±5%で山と谷の差が10ポイント以上</small></label>
+          <label>短波長側の最終次数<input id="shortWaveOrder" type="number" min="1" step="1" placeholder="自動（上限なし）" aria-describedby="orderRangeHint" /><small id="orderRangeHint">空欄で連続する候補をすべて採用。解析後に指定範囲を表示します。</small></label>
+        </div>
+        <div class="range-head"><span>膜厚の探索範囲</span><output id="thicknessRangeText">40 – 1200 nm</output></div>
+        <div class="range-pair">
+          <label>最小<input id="dMin" type="number" value="40" min="1" max="9999" /></label>
+          <span>—</span>
+          <label>最大<input id="dMax" type="number" value="1200" min="2" max="10000" /></label>
+        </div>
+        <details>
+          <summary>n₁ の拘束条件</summary>
+          <div class="field-grid compact">
+            <label>n 最小<input id="nMin" type="number" value="1.0" step="0.1" /></label>
+            <label>n 最大<input id="nMax" type="number" value="4.0" step="0.1" /></label>
+          </div>
+        </details>
+        <details>
+          <summary>フリンジなしの場合</summary>
+          <p class="step-copy">有効な極値が2点未満の場合は、全波長で指定したn₁と既知の膜厚を使います。</p>
+          <div class="field-grid compact">
+            <label>一定の n₁<input id="constantFilmN" type="number" min="0.1" step="any" /></label>
+            <label>既知の膜厚 [nm]<input id="fixedThickness" type="number" min="0.01" step="any" /></label>
+          </div>
+        </details>
+      </section>
+
+      <button class="primary-btn" id="analyzeBtn"><span>解析を実行</span><b>→</b></button>
+      <section class="step absorption-step" id="absorptionStep">
+        <div class="step-title"><span>03</span><h2>吸収係数 α(λ)・k(λ)</h2><em id="absorptionBadge">膜厚未確定</em></div>
+        <p class="step-copy">膜厚を固定し、フリンジ範囲では極大・極小から求めた滑らかなn₁を使い、kを調整します。</p>
+        <label class="step-copy"><input id="fitFringeSpread" type="checkbox" checked /> 干渉縞のコントラスト低下を補正する</label>
+        <p class="step-copy">補正量は短波長端から滑らかに変化します。表示する実効σはコントラストを表すフィット値です。</p>
+        <label class="node-field">R・T・T/(1−R)の許容RMSE [%ポイント]
+          <input id="reflectanceTolerance" type="number" value="1" min="0.01" max="20" step="0.1" />
+          <small>T・R・T/(1−R)の残差を確認しながら最大30回反復します</small>
+        </label>
+        <button class="primary-btn absorption-btn" id="absorptionAnalyzeBtn" disabled><span>α・k を導出して表示</span><b>→</b></button>
+      </section>
+      <p class="privacy-note">データはブラウザ内だけで処理され、外部へ送信されません。</p>
+    </aside>
+
+    <section class="results" aria-live="polite">
+      <div class="results-head">
+        <div>
+          <span class="eyebrow">ANALYSIS / SAMPLE</span>
+          <h2>フィット結果</h2>
+        </div>
+        <button class="secondary-btn" id="exportBtn" disabled>結果を CSV で保存 <span>↓</span></button>
+      </div>
+
+      <div class="metrics">
+        <article class="metric accent"><span>推定膜厚</span><strong id="thicknessValue">—</strong><small>nm</small></article>
+        <article class="metric"><span>RMSE</span><strong id="rmseValue">—</strong><small>T・R 同時</small></article>
+        <article class="metric"><span>検出極値</span><strong id="fringeValue">—</strong><small id="rangeValue">400–800 nm</small></article>
+        <article class="metric"><span>解析状態</span><strong class="state" id="stateValue">準備完了</strong><small id="stateDetail">サンプルを表示中</small></article>
+      </div>
+
+      <article class="chart-card spectrum-card">
+        <div class="chart-head">
+          <div><span class="chart-kicker">MEASURED / FITTED</span><h3>T・R・T/(1−R)</h3></div>
+          <div class="legend"><span><i class="cyan"></i>T 測定</span><span><i class="blue-line"></i>T フィット</span><span><i class="orange"></i>R 測定</span><span><i class="orange-line"></i>R フィット</span><span><i class="ratio"></i>T/(1−R) 測定</span><span><i class="ratio-line"></i>T/(1−R) フィット</span><span><i class="peak-dot"></i>極値・干渉次数</span></div>
+        </div>
+        <canvas id="spectrumChart" role="img" aria-label="透過率・反射率スペクトル"></canvas>
+      </article>
+
+      <article class="chart-card constants-card">
+        <div class="chart-head">
+          <div><span class="chart-kicker">OPTICAL CONSTANTS</span><h3>n(λ)・k(λ)</h3></div>
+          <div class="legend"><span><i class="violet"></i>屈折率 n₁</span><span><i class="lime"></i><span id="kLegend">k₁ = 0（膜厚解析）</span></span></div>
+        </div>
+        <canvas id="constantsChart" role="img" aria-label="屈折率と消衰係数"></canvas>
+      </article>
+
+      <article class="chart-card absorption-card">
+        <div class="chart-head">
+          <div><span class="chart-kicker">ABSORPTION COEFFICIENT</span><h3>吸収係数 α(λ)</h3></div>
+          <div class="legend"><span><i class="alpha-line"></i>α [cm⁻¹]</span></div>
+        </div>
+        <canvas id="absorptionChart" role="img" aria-label="吸収係数スペクトル"></canvas>
+      </article>
+
+      <div class="residual-grid">
+        <article class="chart-card residual-card"><div class="chart-head"><div><span class="chart-kicker">CALCULATED − MEASURED</span><h3>T の差分</h3></div></div><canvas id="residualTChart" role="img" aria-label="透過率Tの計算値と実測値の差分"></canvas></article>
+        <article class="chart-card residual-card"><div class="chart-head"><div><span class="chart-kicker">CALCULATED − MEASURED</span><h3>R の差分</h3></div></div><canvas id="residualRChart" role="img" aria-label="反射率Rの計算値と実測値の差分"></canvas></article>
+        <article class="chart-card residual-card"><div class="chart-head"><div><span class="chart-kicker">CALCULATED − MEASURED</span><h3>T/(1−R) の差分</h3></div></div><canvas id="residualXChart" role="img" aria-label="T/(1−R)の計算値と実測値の差分"></canvas></article>
+      </div>
+
+      <div class="model-note">
+        <span>MODEL</span>
+        <p id="modelText">膜厚とn₁をフリンジから求めます。吸収解析では膜厚を固定してn₁・kを調整します。</p>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="helpDialog">
+    <button class="dialog-close" id="closeHelp" aria-label="閉じる">×</button>
+    <span class="eyebrow">MODEL &amp; LIMITATIONS</span>
+    <h2>解析モデルについて</h2>
+    <p>垂直入射・均質な単層膜を仮定します。採用した極大・極小の波長と干渉次数から膜厚とn₁を求めます。極値間は形状を保つ三次補間で滑らかに結び、短波長側と長波長側の範囲外ではそれぞれ端のn₁を一定値として使います。</p>
+    <p>極値候補は全波長から検出します。振動幅±5%では、選んだRまたはTが山や谷から10パーセントポイント以上反転したときに極値を確認します。低吸収域で干渉次数を決め、短波長側は間隔と極大・極小の交互性が整合する候補を指定次数まで採用します。</p>
+    <p>極値が2点の場合も、隣接する極大・極小の間でn₁を一定と近似し、TとRを同時に合わせて膜厚を推定します。2点未満の場合は、入力した一定のn₁と既知の膜厚を使います。吸収解析では膜厚を固定し、フリンジ範囲外でn₁とkを同時に調整します。</p>
+    <p>Tが0.001%以下の点はほぼゼロとして扱い、TとT/(1−R)の上限超過分を差分グラフに表示します。αは推定したkから換算した値です。</p>
+    <button class="primary-btn" id="closeHelpButton">確認しました</button>
+  </dialog>
+
+  <script src="materials.js"></script>
+  <script src="fringe.js"></script>
+  <script src="absorption.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
